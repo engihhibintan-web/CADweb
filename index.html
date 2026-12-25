@@ -25,7 +25,7 @@ canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-a
 </head>
 <body>
 <div class="bar">
- <button data-a="new">Baru</button><button data-a="open">Buka DXF</button><button data-a="save">Simpan DXF</button>
+ <button data-a="new">Baru</button><button data-a="open">Buka DWG/DXF/PDF</button><button data-a="save">Simpan DXF</button>
  <button data-a="undo">Undo</button><button data-a="redo">Redo</button><button data-a="fit">Zoom semua</button>
  <span id="name"></span>
 </div>
@@ -38,8 +38,8 @@ canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-a
 <div id="main">
  <canvas id="cv"></canvas>
  <div id="start">
-  <div><h1>GarisKu CAD</h1><button data-a="open">Buka file DXF</button><button data-a="new">Gambar baru</button><button data-a="sample">Buka contoh</button></div>
-  <p>Belum ada gambar.<br>Buat baru atau buka file DXF.</p>
+  <div><h1>GarisKu CAD</h1><button data-a="open">Buka DWG, DXF, atau PDF</button><button data-a="new">Gambar baru</button><button data-a="sample">Buka contoh</button></div>
+  <p>Belum ada gambar.<br>Buat baru atau buka file DWG, DXF, atau PDF.</p>
  </div>
 </div>
 <div class="bar">
@@ -48,16 +48,16 @@ canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-a
  <button id="grid" class="on">Grid</button><button id="snap" class="on">Snap</button><button id="ortho">Ortho</button>
  <span id="msg" role="status"></span>
 </div>
-<input type="file" id="file" accept=".dxf" hidden>
+<input type="file" id="file" accept=".dxf,.dwg,.pdf" hidden>
 <script>
 const $=s=>document.querySelector(s),cv=$('#cv'),g=cv.getContext('2d');
-let E=[],layers={'0':7},undoS=[],redoS=[],tool='S',sel=new Set(),tmp=[],view={x:-10,y:-10,s:4},mouse=[0,0],dirty=false,fname='gambar.dxf',pan=null;
+let E=[],layers={'0':7},undoS=[],redoS=[],tool='S',sel=new Set(),tmp=[],view={x:-10,y:-10,s:4},mouse=[0,0],dirty=false,fname='gambar.dxf',pan=null,bg=null;
 const say=t=>$('#msg').textContent=t;
 const state=()=>JSON.stringify([E,layers]);
 function mark(){undoS.push(state());if(undoS.length>100)undoS.shift();redoS=[];dirty=true}
 function restore(from,to){if(!from.length)return;to.push(state());[E,layers]=JSON.parse(from.pop());sel.clear();dirty=true;fillLayers();draw()}
 function fillLayers(){const s=$('#layer'),v=s.value;s.replaceChildren(...Object.keys(layers).map(n=>new Option(n,n)));s.value=v in layers?v:'0'}
-function load(ents,ls,n){E=ents;layers=ls;fname=n;undoS=[];redoS=[];sel.clear();tmp=[];dirty=false;$('#start').hidden=true;$('#name').textContent=n;fillLayers();resize();fit()}
+function load(ents,ls,n){bg=null;E=ents;layers=ls;fname=n;undoS=[];redoS=[];sel.clear();tmp=[];dirty=false;$('#start').hidden=true;$('#name').textContent=n;fillLayers();resize();fit()}
 
 /* DXF */
 function parse(txt){
@@ -122,11 +122,12 @@ function pts(e){
 }
 const scr=p=>[(p[0]-view.x)*view.s,cv.clientHeight-(p[1]-view.y)*view.s];
 const world=(x,y)=>[x/view.s+view.x,(cv.clientHeight-y)/view.s+view.y];
-function color(e){const k=e.k>0&&e.k<256?e.k:layers[e.l];return['#fff','#f55','#ff5','#5f5','#5ff','#77f','#f5f','#fff'][k]||'#ccc'}
+function color(e){const k=e.k>0&&e.k<256?e.k:layers[e.l];if(bg&&k===7)return'#e00';return['#fff','#f55','#ff5','#5f5','#5ff','#77f','#f5f','#fff'][k]||'#ccc'}
 function draw(){
  const W=cv.clientWidth,H=cv.clientHeight;g.clearRect(0,0,W,H);
  if($('#grid').classList.contains('on')){let st=10;while(st*view.s<15)st*=10;while(st*view.s>150)st/=10;g.fillStyle='#ffffff30';
   for(let x=Math.ceil(view.x/st)*st;x<view.x+W/view.s;x+=st)for(let y=Math.ceil(view.y/st)*st;y<view.y+H/view.s;y+=st){const q=scr([x,y]);g.fillRect(q[0],q[1],1.5,1.5)}}
+ if(bg){g.globalAlpha=.6;g.drawImage(bg.img,...scr([0,bg.h]),bg.w*view.s,bg.h*view.s);g.globalAlpha=1}
  const path=(a,col,w=1)=>{g.strokeStyle=col;g.lineWidth=w;g.beginPath();a.forEach((p,i)=>g[i?'lineTo':'moveTo'](...scr(p)));g.stroke()};
  for(const e of E){
   const on=sel.has(e),col=on?'#ffb020':color(e);
@@ -140,7 +141,7 @@ function draw(){
   else path([...tmp,m],'#7ab7f5')}
 }
 function fit(){
- const a=E.flatMap(pts);const W=cv.clientWidth,H=cv.clientHeight;
+ const a=E.flatMap(pts);if(bg)a.push([0,0],[bg.w,bg.h]);const W=cv.clientWidth,H=cv.clientHeight;
  if(a.length){let x=1/0,y=1/0,X=-1/0,Y=-1/0;for(const p of a){x=Math.min(x,p[0]);y=Math.min(y,p[1]);X=Math.max(X,p[0]);Y=Math.max(Y,p[1])}
   view.s=.9*Math.min(W/(X-x||1),H/(Y-y||1));view.x=(x+X-W/view.s)/2;view.y=(y+Y-H/view.s)/2}
  else view={x:-10,y:-10,s:4};
@@ -205,10 +206,50 @@ const actions={
 };
 document.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;const{a,t}=b.dataset;
  if(a)actions[a]();else{if(t){$('#start').hidden&&setTool(t)}else b.classList.toggle('on');draw()}};
+const CDN='https://cdn.jsdelivr.net/npm/';
+async function readDWG(buf){
+ const base=CDN+'@mlightcad/libredwg-web@0.7.15/';
+ const{LibreDwg,Dwg_File_Type}=await import(base+'+esm');
+ const lib=await LibreDwg.create(base+'wasm/');
+ const raw=lib.dwg_read_data(buf,Dwg_File_Type.DWG);
+ if(!raw)throw Error('DWG tidak terbaca');
+ const db=lib.convert(raw);lib.dwg_free(raw);
+ const ents=[],ls={'0':7},xy=p=>[p.x,p.y],deg=r=>(r||0)*180/Math.PI;let skip=0;
+ for(const l of db.tables?.LAYER?.entries||[])ls[l.name]=Math.abs(l.colorIndex??7);
+ for(const d of db.entities){
+  const e={l:d.layer||'0'},t=d.type;if(d.colorIndex>0&&d.colorIndex<256)e.k=d.colorIndex;
+  if(t==='LINE')Object.assign(e,{t:'L',p:[xy(d.startPoint),xy(d.endPoint)]});
+  else if(t==='CIRCLE')Object.assign(e,{t:'C',p:[xy(d.center)],r:d.radius});
+  else if(t==='ARC')Object.assign(e,{t:'A',p:[xy(d.center)],r:d.radius,a:deg(d.startAngle),b:deg(d.endAngle)});
+  else if(t==='LWPOLYLINE'||t==='POLYLINE2D')Object.assign(e,{t:'P',c:d.flag&(t==='LWPOLYLINE'?513:1)?1:0,p:d.vertices.map(v=>[v.x,v.y,v.bulge||0])});
+  else if(t==='TEXT'||t==='MTEXT')Object.assign(e,{t:'T',p:[xy(d.startPoint||d.insertionPoint)],h:d.textHeight||2.5,s:d.text||'',rot:deg(d.rotation)});
+  else if(t==='POINT')Object.assign(e,{t:'O',p:[xy(d.position)]});
+  else{skip++;continue}
+  ls[e.l]??=7;ents.push(e);
+ }
+ return{ents,ls,skip};
+}
+async function readPDF(buf){
+ const base=CDN+'pdfjs-dist@4.10.38/build/';
+ const lib=await import(base+'pdf.min.mjs');
+ lib.GlobalWorkerOptions.workerSrc=base+'pdf.worker.min.mjs';
+ const doc=await lib.getDocument({data:buf,isEvalSupported:false}).promise;
+ const n=doc.numPages>1?+prompt('Halaman ke berapa? (1-'+doc.numPages+')',1)||1:1;
+ const page=await doc.getPage(Math.min(doc.numPages,Math.max(1,n))),one=page.getViewport({scale:1});
+ const vp=page.getViewport({scale:Math.min(4,4000/Math.max(one.width,one.height))});
+ const img=document.createElement('canvas');img.width=vp.width;img.height=vp.height;
+ await page.render({canvasContext:img.getContext('2d'),viewport:vp}).promise;
+ return{img,w:one.width*25.4/72,h:one.height*25.4/72};
+}
 $('#file').onchange=async ev=>{
  const f=ev.target.files[0];if(!f)return;
- try{const r=parse(await f.text());load(r.ents,r.ls,f.name);if(r.skip){say(r.skip+' objek tidak didukung dan akan hilang jika disimpan');fname='edit-'+f.name}else say('File dibuka')}
- catch(e){alert('Gagal membuka: '+e.message)}
+ const ext=f.name.split('.').pop().toLowerCase(),name=f.name.replace(/\.\w+$/,'')+'.dxf';
+ say('Memuat...');
+ try{
+  if(ext==='pdf'){const b=await readPDF(await f.arrayBuffer());load([],{'0':7},name);bg=b;fit();say('PDF jadi latar untuk dijiplak')}
+  else{const r=ext==='dwg'?await readDWG(await f.arrayBuffer()):parse(await f.text());
+   load(r.ents,r.ls,r.skip?'edit-'+name:name);say(r.skip?r.skip+' objek tidak didukung dan akan hilang jika disimpan':'File dibuka')}
+ }catch(e){say('');alert('Gagal membuka: '+(e.message||e))}
  ev.target.value='';
 };
 $('#cmd').onkeydown=ev=>{
