@@ -15,6 +15,7 @@ button.on{background:#2f6fb5;border-color:#7ab7f5}
 button:focus-visible,input:focus-visible{outline:2px solid #7ab7f5}
 #main{flex:1;position:relative;min-height:0}
 canvas{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair;touch-action:none}
+#start[hidden]{display:none}
 #start{position:absolute;inset:0;background:#384252;display:flex}
 #start div{width:260px;background:#303745;padding:40px 24px;display:flex;flex-direction:column;gap:12px}
 #start h1{font-weight:400;font-size:28px;margin-bottom:20px}
@@ -220,20 +221,34 @@ async function readDWG(buf){
  if(!raw)throw Error('DWG tidak terbaca');
  stage='mengubah data DWG versi '+head;
  const db=lib.convert(raw);lib.dwg_free(raw);
- const ents=[],ls={'0':7},xy=p=>[p.x,p.y],deg=r=>(r||0)*180/Math.PI;let skip=0;
+ const ents=[],ls={'0':7},xy=p=>[p.x,p.y],deg=r=>(r||0)*180/Math.PI;let skip=0;const missing={};
+ const blocks=new Map((db.tables?.BLOCK_RECORD?.entries||[]).map(b=>[b.name,b]));
  for(const l of db.tables?.LAYER?.entries||[])ls[l.name]=Math.abs(l.colorIndex??7);
- for(const d of db.entities){
-  const e={l:d.layer||'0'},t=d.type;if(d.colorIndex>0&&d.colorIndex<256)e.k=d.colorIndex;
+ const conv=(d,T,depth,pl)=>{
+  const e={l:d.layer&&d.layer!=='0'?d.layer:pl||'0'},t=d.type;if(d.colorIndex>0&&d.colorIndex<256)e.k=d.colorIndex;
   if(t==='LINE')Object.assign(e,{t:'L',p:[xy(d.startPoint),xy(d.endPoint)]});
   else if(t==='CIRCLE')Object.assign(e,{t:'C',p:[xy(d.center)],r:d.radius});
   else if(t==='ARC')Object.assign(e,{t:'A',p:[xy(d.center)],r:d.radius,a:deg(d.startAngle),b:deg(d.endAngle)});
   else if(t==='LWPOLYLINE'||t==='POLYLINE2D')Object.assign(e,{t:'P',c:d.flag&(t==='LWPOLYLINE'?513:1)?1:0,p:d.vertices.map(v=>[v.x,v.y,v.bulge||0])});
   else if(t==='TEXT'||t==='MTEXT')Object.assign(e,{t:'T',p:[xy(d.startPoint||d.insertionPoint)],h:d.textHeight||2.5,s:d.text||'',rot:deg(d.rotation)});
   else if(t==='POINT')Object.assign(e,{t:'O',p:[xy(d.position)]});
-  else{skip++;continue}
+  else if((t==='INSERT'||t==='DIMENSION')&&blocks.has(d.name)&&depth<8){
+   const b=blocks.get(d.name),o=b.basePoint||{x:0,y:0};let M=T;
+   if(t==='INSERT'){const q=d.insertionPoint,sx=d.xScale||1,sy=d.yScale||1,r=d.rotation||0,c=Math.cos(r),n=Math.sin(r);
+    M=p=>{const x=(p[0]-o.x)*sx,y=(p[1]-o.y)*sy;return T([q.x+x*c-y*n,q.y+x*n+y*c])}}
+   for(const x of b.entities||[])conv(x,M,depth+1,e.l);return}
+  else{skip++;missing[t]=(missing[t]||0)+1;return}
+  /* terapkan posisi, skala, rotasi, dan cermin dari block */
+  const O=T([0,0]),X=T([1,0]),Y=T([0,1]),ux=[X[0]-O[0],X[1]-O[1]],uy=[Y[0]-O[0],Y[1]-O[1]];
+  const k=Math.hypot(...ux),rot=deg(Math.atan2(ux[1],ux[0])),mir=ux[0]*uy[1]-ux[1]*uy[0]<0;
+  e.p=e.p.map(p=>{const q=T(p);if(p.length>2)q.push(mir?-p[2]:p[2]);return q});
+  if(e.r!==undefined)e.r*=k;
+  if(e.t==='A')[e.a,e.b]=mir?[rot-e.b,rot-e.a]:[rot+e.a,rot+e.b];
+  if(e.t==='T'){e.h*=Math.hypot(...uy);e.rot+=rot}
   ls[e.l]??=7;ents.push(e);
- }
- return{ents,ls,skip};
+ };
+ for(const d of db.entities)conv(d,p=>[p[0],p[1]],0);
+ return{ents,ls,skip,info:Object.entries(missing).map(([t,n])=>t+' '+n).join(', ')};
 }
 async function readPDF(buf){
  const base=CDN+'pdfjs-dist@4.10.38/build/';
@@ -254,7 +269,7 @@ $('#file').onchange=async ev=>{
  try{
   if(ext==='pdf'){const b=await readPDF(await f.arrayBuffer());load([],{'0':7},name);bg=b;fit();say('PDF jadi latar untuk dijiplak')}
   else{const r=ext==='dwg'?await readDWG(await f.arrayBuffer()):parse(await f.text());
-   load(r.ents,r.ls,r.skip?'edit-'+name:name);say(r.skip?r.skip+' objek tidak didukung dan akan hilang jika disimpan':'File dibuka')}
+   load(r.ents,r.ls,r.skip?'edit-'+name:name);say(r.skip?r.skip+' objek tidak didukung'+(r.info?' ('+r.info+')':'')+' dan akan hilang jika disimpan':'File dibuka')}
  }catch(e){say('');alert('Gagal saat '+stage+': '+(e.message||e))}
  ev.target.value='';
 };
